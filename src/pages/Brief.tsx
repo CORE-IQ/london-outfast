@@ -440,19 +440,17 @@ export default function Brief() {
                 inputMode="numeric"
                 value={startDateInput}
                 onChange={(e) => {
-                  const value = e.target.value;
-                  setStartDateInput(value);
-                  
-                  // Try to parse date from DD/MM/YYYY format
-                  const parts = value.split('/');
-                  if (parts.length === 3 && parts[0].length === 2 && parts[1].length === 2 && parts[2].length === 4) {
-                    const day = parseInt(parts[0]);
-                    const month = parseInt(parts[1]) - 1;
-                    const year = parseInt(parts[2]);
-                    if (!isNaN(day) && !isNaN(month) && !isNaN(year) && day >= 1 && day <= 31 && month >= 0 && month <= 11) {
-                      const date = new Date(year, month, day);
-                      setFormData({...formData, goLiveDate: date});
-                      console.log('Start date set:', date);
+                  const digits = e.target.value.replace(/\D/g, '').slice(0, 8);
+                  let formatted = digits;
+                  if (digits.length > 4) formatted = `${digits.slice(0,2)}/${digits.slice(2,4)}/${digits.slice(4)}`;
+                  else if (digits.length > 2) formatted = `${digits.slice(0,2)}/${digits.slice(2)}`;
+                  setStartDateInput(formatted);
+                  if (digits.length === 8) {
+                    const day = parseInt(digits.slice(0,2));
+                    const month = parseInt(digits.slice(2,4)) - 1;
+                    const year = parseInt(digits.slice(4));
+                    if (day >= 1 && day <= 31 && month >= 0 && month <= 11) {
+                      setFormData({...formData, goLiveDate: new Date(year, month, day)});
                     }
                   }
                 }}
