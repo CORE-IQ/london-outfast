@@ -5,6 +5,8 @@ Sitemap: https://mediabuyinglondon.co.uk/sitemap-blog.xml
 
 User-agent: *
 Allow: /
+Disallow: /amp
+Disallow: /amp/
 Disallow: /cms
 Disallow: /cms/
 Disallow: /auth
