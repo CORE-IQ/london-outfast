@@ -19,7 +19,7 @@ const PlanningTools = () => {
       title: "Format Configurator",
       description: "Get personalized format recommendations based on your campaign goals",
       action: "Start Configurator",
-      route: "/configurator",
+      route: "/brief",
       color: "bg-primary/10 text-primary"
     },
     {
@@ -27,7 +27,7 @@ const PlanningTools = () => {
       title: "Budget Calculator",
       description: "Estimate costs across different formats and campaign durations",
       action: "Calculate Budget",
-      route: "/quote",
+      route: "/brief",
       color: "bg-accent/10 text-accent"
     },
     {
@@ -43,7 +43,7 @@ const PlanningTools = () => {
       title: "Timeline Planner",
       description: "Plan your campaign timeline and booking deadlines",
       action: "Plan Timeline",
-      route: "/quote",
+      route: "/brief",
       color: "bg-blue-500/10 text-blue-600"
     }
   ];

@@ -1,6 +1,13 @@
 # Submit & Authentication Flow — Discovery Document
 
-Last updated: {DATE}
+> **Status note (September 2026).** This document was written before the
+> quote → brief rename and described files that have since moved. Paths and
+> component names below have been corrected to the current tree. The
+> *behaviour* described is still broadly accurate, including the "Known
+> Issues" section — those issues are real and open. See
+> `docs/audit-2026-09.md` for the current findings list.
+
+Last updated: 2026-09-03
 
 Purpose: Map current “submit your plan” and authentication behavior across all quote flows before any changes.
 
@@ -12,12 +19,12 @@ Screens & Order (by flow)
 - /outdoor-media/:formatSlug (src/pages/FormatPage.tsx)
   - Adds a configured line item via useQuotes.addQuoteItem
   - Navigates to /quote-plan on success
-- /quote-plan (src/pages/QuotePlan.tsx)
+- /quote-plan (src/pages/BriefPlan.tsx)
   - Plan review + per-format breakdown
-  - Submission panel uses <QuoteSubmissionForm />
+  - Submission panel uses <BriefSubmissionForm />
     - Guest: form submit -> supabase update -> /quote-submitted
     - Authenticated: single button -> supabase update -> /client-portal
-- /quote-submitted (src/pages/QuoteSubmitted.tsx)
+- /quote-submitted (src/pages/BriefSubmitted.tsx)
   - Post-submit confirmation + CTA to /create-account
 - /create-account (src/pages/CreateAccount.tsx)
   - Account creation (prefills from localStorage if available) -> /account-created
@@ -27,7 +34,7 @@ Screens & Order (by flow)
   - Submitted quotes visible; auto-linking of pending/draft quotes to user
 
 2) Smart Quote flow (Direct quote page)
-- /quote (src/pages/Quote.tsx) renders <SmartQuoteForm />
+- /quote (src/pages/Brief.tsx) renders <SmartBriefForm />
   - Adds items to quote via useQuotes
   - handleSubmitQuote:
     - If user authenticated: submit -> /client-portal
@@ -37,12 +44,12 @@ Screens & Order (by flow)
 - /configurator (src/pages/Configurator.tsx) renders <OOHConfigurator />
   - Generates plan preview via <MediaPlanModal />
   - onSubmitPlan adds items to quote (useQuotes.addQuoteItem)
-  - Then Configurator shows a submission step with <QuoteSubmissionForm /> (same behavior as QuotePlan)
+  - Then Configurator shows a submission step with <BriefSubmissionForm /> (same behavior as BriefPlan)
 
 Primary UI Components in the flows
-- QuotePlan review: src/pages/QuotePlan.tsx
-- Submission form: src/components/QuoteSubmissionForm.tsx
-- Smart quote: src/components/SmartQuoteForm.tsx
+- BriefPlan review: src/pages/BriefPlan.tsx
+- Submission form: src/components/BriefSubmissionForm.tsx
+- Smart quote: src/components/SmartBriefForm.tsx
 - Configurator: src/components/OOHConfigurator.tsx + src/components/MediaPlanModal.tsx
 
 ---
@@ -84,7 +91,7 @@ Analytics & Tracking
 
 Form Fields & Validation
 
-- QuoteSubmissionForm (src/components/QuoteSubmissionForm.tsx)
+- BriefSubmissionForm (src/components/BriefSubmissionForm.tsx)
   - Guest fields (HTML required):
     - first_name*, last_name*, contact_email*
     - Optional: contact_phone, company_name, website, additional_requirements
@@ -106,12 +113,12 @@ Form Fields & Validation
 
 Auth Branching & Existing User Handling
 
-- QuotePlan & Configurator submission:
+- BriefPlan & Configurator submission:
   - If supabase.auth.getSession() truthy → single-click submit; navigate to /client-portal
   - Else → guest form; on success navigate to /quote-submitted
-- SmartQuoteForm:
+- SmartBriefForm:
   - If authenticated → submit → /client-portal
-  - Else → submit → /create-account (different from QuoteSubmissionForm’s /quote-submitted)
+  - Else → submit → /create-account (different from BriefSubmissionForm’s /quote-submitted)
 - Existing users can sign in from submission panels (/auth). No pre-submit email lookup.
 - ClientPortal links any draft/unlinked quotes to the signed-in user and marks them submitted.
 
@@ -132,8 +139,8 @@ APIs/Functions Called
 Known Issues / Observations
 
 - Inconsistent post-submit route:
-  - QuoteSubmissionForm (guest): /quote-submitted
-  - SmartQuoteForm (guest): /create-account
+  - BriefSubmissionForm (guest): /quote-submitted
+  - SmartBriefForm (guest): /create-account
 - Two parallel plan stores:
   - Supabase-backed draft quotes vs usePlanDraft/usePlanStore in sessionStorage (QuickSummary, MiniConfigurator)
   - Risk of UI showing draft-store data while submission uses Supabase quote data
@@ -147,9 +154,9 @@ Gaps vs Desired Flow
 
 - Desired: always capture details, optional sign-in before submit, post-submit account upsell with create password
 - Current:
-  - Details captured for guests via QuoteSubmissionForm; SmartQuoteForm also captures contact details inline
-  - Optional sign-in is available in both QuotePlan and SmartQuoteForm panels
-  - Post-submit upsell exists: /quote-submitted → CTA to /create-account, and SmartQuoteForm goes directly to /create-account
+  - Details captured for guests via BriefSubmissionForm; SmartBriefForm also captures contact details inline
+  - Optional sign-in is available in both BriefPlan and SmartBriefForm panels
+  - Post-submit upsell exists: /quote-submitted → CTA to /create-account, and SmartBriefForm goes directly to /create-account
   - Gap: post-submit path consistency varies by flow (guest to /quote-submitted vs /create-account)
   - Gap: Draft stores vs Supabase quotes can drift (QuickSummary vs PlanBreakdown)
 

@@ -45,6 +45,14 @@ export const SmartBriefForm = ({ onBriefSubmitted }: SmartBriefFormProps) => {
   const { toast } = useToast();
   const navigate = useNavigate();
   const { currentQuote, addQuoteItem, removeQuoteItem, submitQuote, createOrGetQuote, loading: quotesLoading, fetchCurrentQuote } = useQuotes();
+
+  // Must be read here, at the top level of the component. This subscription used
+  // to live inside an IIFE nested in `{selectedFormats.length > 0 && (...)}` in
+  // the JSX below, so the hook was only called once a format had been selected.
+  // Adding the first format (or removing the last) changed the hook count between
+  // renders, which is exactly what makes React throw "Rendered more hooks than
+  // during the previous render" and take the whole brief form down.
+  const draftItems = usePlanDraft(state => state.items);
   
   console.log('✅ useQuotes hook loaded successfully');
   
@@ -159,14 +167,16 @@ export const SmartBriefForm = ({ onBriefSubmitted }: SmartBriefFormProps) => {
       });
     } catch {}
 
-    // Clear the plan draft store specifically
+    // Clear the plan draft store specifically.
+    // NOTE: this used to call require("@/state/plan"), which is CommonJS and
+    // does not exist in the browser bundle — it threw on every invocation and
+    // the catch swallowed it, so the draft was never actually cleared and stale
+    // line items carried into the next brief. usePlanDraft is already imported
+    // at the top of this file; use it directly.
     try {
-      const { usePlanDraft } = require("@/state/plan");
-      console.log("📊 Plan draft items before clear:", usePlanDraft.getState().items);
       usePlanDraft.getState().clear();
-      console.log("📊 Plan draft items after clear:", usePlanDraft.getState().items);
     } catch (e) {
-      console.error("❌ Error clearing plan draft:", e);
+      console.error("Error clearing plan draft:", e);
     }
 
     // Reset all known Configure state (guard each setter so this is safe on older code too)
@@ -849,7 +859,6 @@ export const SmartBriefForm = ({ onBriefSubmitted }: SmartBriefFormProps) => {
                       </button>
                     </div>
                      {(() => {
-                        const draftItems = usePlanDraft(state => state.items);
                       const savedItems = (currentQuote?.quote_items || []).map((item: any) => ({
                         formatName: item.format_name,
                         sites: item.quantity,

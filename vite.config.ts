@@ -22,4 +22,10 @@ export default defineConfig(({ mode }) => ({
   build: {
     sourcemap: false,
   },
+  // The app carries ~650 console statements, a number of which print lead
+  // contact details and full quote payloads. Drop the chatty levels from
+  // production bundles; console.warn/error still surface real failures.
+  esbuild: {
+    pure: mode === 'production' ? ['console.log', 'console.debug', 'console.info'] : [],
+  },
 }));

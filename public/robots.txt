@@ -1,55 +1,13 @@
-Sitemap: https://mediabuyinglondon.co.uk/sitemap.xml
-Sitemap: https://mediabuyinglondon.co.uk/sitemap-ooh.xml
-Sitemap: https://mediabuyinglondon.co.uk/sitemap-formats.xml
-Sitemap: https://mediabuyinglondon.co.uk/sitemap-blog.xml
+# Media Buying London — https://mediabuyinglondon.co.uk
+#
+# Transactional/admin routes are NOT disallowed here on purpose. They serve
+# <meta name="robots" content="noindex, nofollow"> (see src/components/NoIndex.tsx).
+# Blocking them in robots.txt would stop Googlebot fetching the page, so it
+# could never read the noindex — and already-indexed URLs would be stuck in
+# the index as URL-only entries. Crawl-allowed + noindex is what actually
+# removes them.
 
 User-agent: *
 Allow: /
-Disallow: /amp
-Disallow: /amp/
-Disallow: /cms
-Disallow: /cms/
-Disallow: /auth
-Disallow: /create-account
-Disallow: /account-created
-Disallow: /client-portal
-Disallow: /thank-you
-Disallow: /email-test
-Disallow: /brief-submitted
-Disallow: /quote-submitted
-Disallow: /brief-plan
-Disallow: /quote-plan
-Disallow: /configurator
-Disallow: /hometest1
-Disallow: /hometest2
 
-User-agent: Googlebot
-Allow: /
-Disallow: /cms
-Disallow: /cms/
-Disallow: /auth
-Disallow: /create-account
-Disallow: /account-created
-Disallow: /client-portal
-Disallow: /thank-you
-Disallow: /email-test
-Disallow: /brief-submitted
-Disallow: /quote-submitted
-Disallow: /brief-plan
-Disallow: /quote-plan
-Disallow: /configurator
-Disallow: /hometest1
-Disallow: /hometest2
-
-User-agent: Bingbot
-Allow: /
-Disallow: /cms
-Disallow: /auth
-Disallow: /configurator
-Disallow: /client-portal
-
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
-Allow: /
+Sitemap: https://mediabuyinglondon.co.uk/sitemap.xml

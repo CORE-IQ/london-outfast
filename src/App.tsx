@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, lazy, Suspense } from "react";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -8,75 +8,76 @@ import { HelmetProvider } from "react-helmet-async";
 import { MediaFormatsProvider } from "@/components/providers/MediaFormatsProvider";
 import { SchemaManager } from "@/components/SchemaManager";
 import { CanonicalRedirect } from "@/components/CanonicalRedirect";
-import { NoIndex } from "@/components/NoIndex";
 
-// Wrap routes that should NOT appear in search results (admin, auth, transactional, internal).
-const Private = ({ children }: { children: React.ReactNode }) => (
-  <>
-    <NoIndex />
-    {children}
-  </>
-);
+// Routes that must not appear in search results are listed in
+// src/lib/seoRoutes.ts and get their noindex from SchemaManager. They used to
+// be wrapped in a <Private> component rendering a second <Helmet>, which
+// react-helmet-async silently dropped — so those pages were shipping
+// "index, follow" to Googlebot the whole time.
 
 import SiteShell from "@/components/layout/SiteShell";
 import { ScrollToTop } from "@/components/ScrollToTop";
 import { AnalyticsScripts } from "@/components/AnalyticsScripts";
 import Index from "./pages/Index";
-import HomeTest1 from "./pages/HomeTest1";
-import HomeTest2 from "./pages/HomeTest2";
-import FormatPage from "./pages/FormatPage";
-import FormatDirectory from "./pages/FormatDirectory";
-import Auth from "./pages/Auth";
-import CMS from "./pages/CMS";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import About from "./pages/About";
-import FAQs from "./pages/FAQs";
-import LegalPage from "./pages/LegalPage";
-import WhatIsMediaBuying from "./pages/WhatIsMediaBuying";
 import NotFound from "./pages/NotFound";
-import IndustryPage from "./pages/IndustryPage";
-import Industries from "./pages/Industries";
-import Configurator from "./pages/Configurator";
-import BriefPlan from "./pages/BriefPlan";
-import BriefSubmitted from "./pages/BriefSubmitted";
-import CreateAccount from "./pages/CreateAccount";
-import AccountCreated from "./pages/AccountCreated";
-import ClientPortal from "./pages/ClientPortal";
-import Contact from "./pages/Contact";
-import Blog from "./pages/Blog";
-import BlogPost from "./pages/BlogPost";
 import { trackPageView, initCampaignTracking, trackTelClick } from "@/utils/analytics";
 import "@/utils/seo";
-import EmailTest from "./pages/EmailTest";
 import NoInspect from "@/components/security/NoInspect";
-import HtmlSitemap from "./pages/HtmlSitemap";
-import Brief from "./pages/Brief";
-import HowWeWork from "./pages/HowWeWork";
-import ThankYou from "./pages/ThankYou";
-import CorporateInvestment from "./pages/CorporateInvestment";
-import LondonOOHSpecialists from "./pages/LondonOOHSpecialists";
-import OOHAdvertisingLondon from "./pages/OOHAdvertisingLondon";
-import OOHHub from "./pages/OOHHub";
-import RoadsideAdvertising from "./pages/RoadsideAdvertising";
-import BusAdvertising from "./pages/BusAdvertising";
-import DigitalOOH from "./pages/DigitalOOH";
-import LondonUndergroundAdvertising from "./pages/LondonUndergroundAdvertising";
-import RailAdvertisingLondon from "./pages/RailAdvertisingLondon";
-import TaxiAdvertising from "./pages/TaxiAdvertising";
-import AirportAdvertising from "./pages/AirportAdvertising";
-import BikeHireDockAdvertising from "./pages/BikeHireDockAdvertising";
-import LampPostBannerAdvertising from "./pages/LampPostBannerAdvertising";
-import ShoppingMallAdvertising from "./pages/ShoppingMallAdvertising";
-import SupermarketAdvertising from "./pages/SupermarketAdvertising";
-import StadiumAdvertising from "./pages/StadiumAdvertising";
-import CityPosters from "./pages/CityPosters";
-import StreetFurniture from "./pages/StreetFurniture";
-import ProjectionMappingAdvertising from "./pages/ProjectionMappingAdvertising";
-import ExperientialSampling from "./pages/ExperientialSampling";
-import MediaBuyingRatesLondon from "./pages/MediaBuyingRatesLondon";
-import LondonOOHDeals from "./pages/LondonOOHDeals";
 import RedirectToFormatDirectory from "./pages/RedirectToFormatDirectory";
 import RedirectToMediaBuying from "./pages/RedirectToMediaBuying";
+
+
+// Route-level code splitting: every page below is fetched on demand.
+// Keeping all ~50 pages in the entry chunk pushed it past 1.3 MB, which
+// Googlebot and real users both pay for on first paint.
+const HomeTest1 = lazy(() => import("./pages/HomeTest1"));
+const HomeTest2 = lazy(() => import("./pages/HomeTest2"));
+const FormatPage = lazy(() => import("./pages/FormatPage"));
+const FormatDirectory = lazy(() => import("./pages/FormatDirectory"));
+const Auth = lazy(() => import("./pages/Auth"));
+const CMS = lazy(() => import("./pages/CMS"));
+const About = lazy(() => import("./pages/About"));
+const FAQs = lazy(() => import("./pages/FAQs"));
+const LegalPage = lazy(() => import("./pages/LegalPage"));
+const WhatIsMediaBuying = lazy(() => import("./pages/WhatIsMediaBuying"));
+const IndustryPage = lazy(() => import("./pages/IndustryPage"));
+const Industries = lazy(() => import("./pages/Industries"));
+const BriefPlan = lazy(() => import("./pages/BriefPlan"));
+const BriefSubmitted = lazy(() => import("./pages/BriefSubmitted"));
+const CreateAccount = lazy(() => import("./pages/CreateAccount"));
+const AccountCreated = lazy(() => import("./pages/AccountCreated"));
+const ClientPortal = lazy(() => import("./pages/ClientPortal"));
+const Contact = lazy(() => import("./pages/Contact"));
+const Blog = lazy(() => import("./pages/Blog"));
+const BlogPost = lazy(() => import("./pages/BlogPost"));
+const EmailTest = lazy(() => import("./pages/EmailTest"));
+const HtmlSitemap = lazy(() => import("./pages/HtmlSitemap"));
+const Brief = lazy(() => import("./pages/Brief"));
+const HowWeWork = lazy(() => import("./pages/HowWeWork"));
+const ThankYou = lazy(() => import("./pages/ThankYou"));
+const CorporateInvestment = lazy(() => import("./pages/CorporateInvestment"));
+const LondonOOHSpecialists = lazy(() => import("./pages/LondonOOHSpecialists"));
+const OOHAdvertisingLondon = lazy(() => import("./pages/OOHAdvertisingLondon"));
+const OOHHub = lazy(() => import("./pages/OOHHub"));
+const RoadsideAdvertising = lazy(() => import("./pages/RoadsideAdvertising"));
+const BusAdvertising = lazy(() => import("./pages/BusAdvertising"));
+const DigitalOOH = lazy(() => import("./pages/DigitalOOH"));
+const LondonUndergroundAdvertising = lazy(() => import("./pages/LondonUndergroundAdvertising"));
+const RailAdvertisingLondon = lazy(() => import("./pages/RailAdvertisingLondon"));
+const TaxiAdvertising = lazy(() => import("./pages/TaxiAdvertising"));
+const AirportAdvertising = lazy(() => import("./pages/AirportAdvertising"));
+const BikeHireDockAdvertising = lazy(() => import("./pages/BikeHireDockAdvertising"));
+const LampPostBannerAdvertising = lazy(() => import("./pages/LampPostBannerAdvertising"));
+const ShoppingMallAdvertising = lazy(() => import("./pages/ShoppingMallAdvertising"));
+const SupermarketAdvertising = lazy(() => import("./pages/SupermarketAdvertising"));
+const StadiumAdvertising = lazy(() => import("./pages/StadiumAdvertising"));
+const CityPosters = lazy(() => import("./pages/CityPosters"));
+const StreetFurniture = lazy(() => import("./pages/StreetFurniture"));
+const ProjectionMappingAdvertising = lazy(() => import("./pages/ProjectionMappingAdvertising"));
+const ExperientialSampling = lazy(() => import("./pages/ExperientialSampling"));
+const MediaBuyingRatesLondon = lazy(() => import("./pages/MediaBuyingRatesLondon"));
+const LondonOOHDeals = lazy(() => import("./pages/LondonOOHDeals"));
 
 const queryClient = new QueryClient();
 
@@ -124,20 +125,21 @@ const App = () => {
           <div className="min-h-screen bg-background">
             <AnalyticsScripts />
             <SiteShell>
+              <Suspense fallback={<div className="min-h-screen" aria-busy="true" />}>
               <Routes>
                 <Route path="/" element={<Index />} />
-                <Route path="/hometest1" element={<Private><HomeTest1 /></Private>} />
-                <Route path="/hometest2" element={<Private><HomeTest2 /></Private>} />
+                <Route path="/hometest1" element={<HomeTest1 />} />
+                <Route path="/hometest2" element={<HomeTest2 />} />
                 <Route path="/brief" element={<Brief />} />
                 <Route path="/quote" element={<Brief />} />
-                <Route path="/quote-plan" element={<Private><BriefPlan /></Private>} />
-                <Route path="/brief-plan" element={<Private><BriefPlan /></Private>} />
-                <Route path="/quote-submitted" element={<Private><BriefSubmitted /></Private>} />
-                <Route path="/brief-submitted" element={<Private><BriefSubmitted /></Private>} />
-                <Route path="/create-account" element={<Private><CreateAccount /></Private>} />
-                <Route path="/account-created" element={<Private><AccountCreated /></Private>} />
-                <Route path="/client-portal" element={<Private><ClientPortal /></Private>} />
-                <Route path="/configurator" element={<Private><Brief /></Private>} />
+                <Route path="/quote-plan" element={<BriefPlan />} />
+                <Route path="/brief-plan" element={<BriefPlan />} />
+                <Route path="/quote-submitted" element={<BriefSubmitted />} />
+                <Route path="/brief-submitted" element={<BriefSubmitted />} />
+                <Route path="/create-account" element={<CreateAccount />} />
+                <Route path="/account-created" element={<AccountCreated />} />
+                <Route path="/client-portal" element={<ClientPortal />} />
+                <Route path="/configurator" element={<Brief />} />
                 <Route path="/formats" element={<RedirectToFormatDirectory />} />
                 <Route path="/outdoor-media" element={<FormatDirectory />} />
                 <Route path="/outdoor-media/:formatSlug" element={<FormatPage />} />
@@ -150,12 +152,12 @@ const App = () => {
                 <Route path="/faqs" element={<FAQs />} />
                 <Route path="/contact" element={<Contact />} />
                 <Route path="/how-we-work" element={<HowWeWork />} />
-                <Route path="/thank-you" element={<Private><ThankYou /></Private>} />
+                <Route path="/thank-you" element={<ThankYou />} />
                 <Route path="/blog" element={<Blog />} />
                 <Route path="/blog/:slug" element={<BlogPost />} />
-                <Route path="/auth" element={<Private><Auth /></Private>} />
-                <Route path="/email-test" element={<Private><EmailTest /></Private>} />
-                <Route path="/cms" element={<Private><ProtectedRoute><CMS /></ProtectedRoute></Private>} />
+                <Route path="/auth" element={<Auth />} />
+                <Route path="/email-test" element={<EmailTest />} />
+                <Route path="/cms" element={<ProtectedRoute><CMS /></ProtectedRoute>} />
                 <Route path="/corporate-investment" element={<CorporateInvestment />} />
                 <Route path="/ooh" element={<OOHHub />} />
                 <Route path="/ooh/taxi-advertising" element={<TaxiAdvertising />} />
@@ -193,6 +195,7 @@ const App = () => {
                 {/* ADD ALL CUSTOM ROUTES ABOVE THE CATCH-ALL "*" ROUTE */}
                 <Route path="*" element={<NotFound />} />
               </Routes>
+              </Suspense>
             </SiteShell>
           </div>
         </BrowserRouter>

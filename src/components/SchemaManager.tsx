@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Helmet } from 'react-helmet-async';
 import { useGlobalSettings } from '@/hooks/useGlobalSettings';
 import { usePageSchema } from '@/hooks/usePageSchema';
+import { isNoIndexPath } from '@/lib/seoRoutes';
 
 export const SchemaManager = () => {
   const location = useLocation();
@@ -39,8 +40,8 @@ export const SchemaManager = () => {
     if (pathname === '/brief') return 'brief';
     if (pathname === '/how-we-work') return 'how_we_work';
     if (pathname === '/what-is-media-buying-in-london') return 'what_is_media_buying';
-    if (pathname === '/quote') return 'quote';
-    if (pathname === '/configurator') return 'configurator';
+    // /quote and /configurator are legacy aliases of /brief — deliberately no
+    // page key, so they inherit the canonical alias instead of their own SEO row.
     if (pathname.startsWith('/privacy-') || pathname.startsWith('/terms-') || 
         pathname.startsWith('/cookie-') || pathname.startsWith('/disclaimer') ||
         pathname.startsWith('/legal/')) {
@@ -52,21 +53,52 @@ export const SchemaManager = () => {
   const pageKey = getPageKey(location.pathname);
   const { pageData } = usePageSchema(pageKey || '');
 
-  const autoCanonicalFromSlug = () => {
-    // Always ensure canonical URL points to non-www version
-    const cleanPath = location.pathname.endsWith('/') && location.pathname !== '/' 
-      ? location.pathname.slice(0, -1) 
-      : location.pathname;
-    return `https://mediabuyinglondon.co.uk${cleanPath}`;
+  /**
+   * Duplicate routes that render identical content under a second URL.
+   * Each must canonicalise to the primary URL, otherwise both self-canonicalise
+   * and Google splits the ranking signal across two copies of the same page.
+   *
+   * The legacy /quote* paths are kept as live routes so old links and bookmarks
+   * keep working — they just must not compete with /brief* in search.
+   */
+  const CANONICAL_ALIASES: Record<string, string> = {
+    '/quote': '/brief',
+    '/quote-plan': '/brief-plan',
+    '/quote-submitted': '/brief-submitted',
+    '/configurator': '/brief',
+    '/formats': '/outdoor-media',
+    '/what-is-media-buying': '/what-is-media-buying-in-london',
+    '/sitemap-html': '/sitemap',
+    '/legal/privacy-policy': '/privacy-policy',
+    '/legal/terms-of-service': '/terms-of-service',
+    '/legal/cookie-policy': '/cookie-policy',
+    '/legal/disclaimer': '/disclaimer',
   };
 
-  const canonicalUrl = pageData?.seo?.canonical ? 
-    `https://mediabuyinglondon.co.uk${pageData.seo.canonical}` : 
-    autoCanonicalFromSlug();
+  const canonicalPathFor = (pathname: string) => {
+    // Strip trailing slash so /about/ and /about resolve to one canonical
+    const cleanPath =
+      pathname.endsWith('/') && pathname !== '/' ? pathname.slice(0, -1) : pathname;
 
-  // Add redirect meta tag if accessed via www or ooh subdomain
-  const currentHost = typeof window !== 'undefined' ? window.location.host : '';
-  const needsRedirect = currentHost.includes('www.') || currentHost.includes('ooh.');
+    if (CANONICAL_ALIASES[cleanPath]) return CANONICAL_ALIASES[cleanPath];
+
+    // Orphan nested industry URLs duplicate /industries/:slug one-for-one.
+    // Nothing links to them; they exist only because a stale sitemap published them.
+    if (cleanPath.startsWith('/outdoor-media/industries/')) {
+      return cleanPath.replace('/outdoor-media/industries/', '/industries/');
+    }
+
+    return cleanPath;
+  };
+
+  const autoCanonicalFromSlug = () =>
+    `https://mediabuyinglondon.co.uk${canonicalPathFor(location.pathname)}`;
+
+  // A CMS-supplied canonical still gets run through the alias map, so a stale
+  // seo_pages row for a legacy path can't reintroduce a self-canonical.
+  const canonicalUrl = pageData?.seo?.canonical
+    ? `https://mediabuyinglondon.co.uk${canonicalPathFor(pageData.seo.canonical)}`
+    : autoCanonicalFromSlug();
 
   // Generate Organization schema for homepage
   const generateOrganizationSchema = () => {
@@ -110,7 +142,7 @@ export const SchemaManager = () => {
       "description": "London's fastest out-of-home media buying specialists",
       "potentialAction": {
         "@type": "SearchAction",
-        "target": "https://mediabuyinglondon.co.uk/quote?q={search_term_string}",
+        "target": "https://mediabuyinglondon.co.uk/brief?q={search_term_string}",
         "query-input": "required name=search_term_string"
       }
     };
@@ -160,10 +192,18 @@ export const SchemaManager = () => {
     generateFAQSchema()
   ].filter(Boolean);
 
+  const noIndex = isNoIndexPath(location.pathname);
+
+  // Everything the crawler reads out of <head> is emitted from this single
+  // Helmet instance. Adding a second Helmet elsewhere silently loses its tags.
   return (
     <Helmet>
       {/* Canonical URL */}
       <link rel="canonical" href={canonicalUrl} />
+
+      {/* Indexing directives */}
+      <meta name="robots" content={noIndex ? 'noindex, nofollow' : 'index, follow'} />
+      <meta name="googlebot" content={noIndex ? 'noindex, nofollow' : 'index, follow'} />
       
       {/* JSON-LD Schemas */}
       {schemas.map((schema, index) => (
