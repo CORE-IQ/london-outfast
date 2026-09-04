@@ -75,6 +75,7 @@ import ProjectionMappingAdvertising from "./pages/ProjectionMappingAdvertising";
 import ExperientialSampling from "./pages/ExperientialSampling";
 import MediaBuyingRatesLondon from "./pages/MediaBuyingRatesLondon";
 import LondonOOHDeals from "./pages/LondonOOHDeals";
+import CreativeSentimentTester from "./pages/CreativeSentimentTester";
 import RedirectToFormatDirectory from "./pages/RedirectToFormatDirectory";
 import RedirectToMediaBuying from "./pages/RedirectToMediaBuying";
 
@@ -178,6 +179,7 @@ const App = () => {
                 <Route path="/ooh-advertising-london" element={<OOHAdvertisingLondon />} />
                 <Route path="/media-buying-rates-london" element={<MediaBuyingRatesLondon />} />
                 <Route path="/london-ooh-deals" element={<LondonOOHDeals />} />
+                <Route path="/tools/creative-sentiment-tester" element={<CreativeSentimentTester />} />
                 <Route path="/sitemap" element={<HtmlSitemap />} />
                 <Route path="/sitemap-html" element={<HtmlSitemap />} />
                 {/* Legal Pages */}

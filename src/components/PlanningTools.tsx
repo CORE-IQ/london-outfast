@@ -2,7 +2,7 @@ import { Card, CardHeader, CardTitle, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useNavigate } from "react-router-dom";
-import { Calculator, Map, Calendar, Settings } from "lucide-react";
+import { Calculator, Map, Calendar, Settings, Gauge } from "lucide-react";
 import { useHomepageContent } from "@/hooks/useHomepageContent";
 
 const PlanningTools = () => {
@@ -39,6 +39,14 @@ const PlanningTools = () => {
       color: "bg-green-500/10 text-green-600"
     },
     {
+      icon: Gauge,
+      title: "Creative Sentiment Tester",
+      description: "Score your poster copy on tone, readability and call to action before you print",
+      action: "Test Creative",
+      route: "/tools/creative-sentiment-tester",
+      color: "bg-london-gold/10 text-london-gold"
+    },
+    {
       icon: Calendar,
       title: "Timeline Planner",
       description: "Plan your campaign timeline and booking deadlines",
@@ -63,7 +71,7 @@ const PlanningTools = () => {
           </p>
         </div>
         
-        <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-6">
+        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {tools.map((tool, index) => (
             <Card key={index} className="bg-card border-border hover:shadow-card transition-all duration-300 group cursor-pointer">
               <CardHeader className="text-center pb-4">

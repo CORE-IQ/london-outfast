@@ -15,6 +15,7 @@ const HtmlSitemap = () => {
     { path: "/brief-plan", label: "Your Campaign Plan" },
     { path: "/quote-plan", label: "Your Campaign Plan (Legacy)" },
     { path: "/outdoor-media", label: "Formats Directory" },
+    { path: "/tools/creative-sentiment-tester", label: "Creative Sentiment Tester" },
     { path: "/industries", label: "Industries" },
     { path: "/how-we-work", label: "How We Work" },
     { path: "/about", label: "About" },
