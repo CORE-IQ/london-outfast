@@ -1,4 +1,19 @@
 // supabase/functions/submit-brief/index.ts
+//
+// The website brief form (/brief) posts here.
+//
+// 1. The brief is saved to brief_requests first, so it is never lost.
+// 2. It is handed to the R4 app's enquiry-intake, the same route R4's own
+//    website enquiries take. That gives the deal its URN from the shared R4
+//    counter ("02040 - Company - Media Buying London Brief"), opens it in the
+//    Media Buying London pipeline at Expressed Interest, matches or creates
+//    the contact and company, and retries delivery to HubSpot every 5 minutes
+//    with a failure alert if it still cannot get through.
+// 3. The team and the client are emailed, as before.
+//
+// Secrets: R4_ENQUIRY_URL (defaults to the R4 Staff App project),
+// R4_ENQUIRY_WEBHOOK_SECRET (= MBL_ENQUIRY_WEBHOOK_SECRET in the R4 project),
+// INTERNAL_EMAILS (optional).
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts'
 import { createClient } from 'npm:@supabase/supabase-js@2'
 
@@ -7,383 +22,296 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
 }
+const json = (body: unknown, status = 200) =>
+  new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
 
-// HubSpot
-const HUBSPOT_TOKEN = Deno.env.get('HUBSPOT_ACCESS_TOKEN')
-const HS_BASE = 'https://api.hubapi.com'
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
+const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
+const R4_ENQUIRY_URL = Deno.env.get('R4_ENQUIRY_URL') || 'https://zoehrjsshgkglmquvwzu.supabase.co/functions/v1/enquiry-intake'
+const R4_ENQUIRY_WEBHOOK_SECRET = Deno.env.get('R4_ENQUIRY_WEBHOOK_SECRET')
+const PHONE_DISPLAY = '020 4524 3019'
 
-// Supabase (service role used for DB inserts and invoking other functions)
-const SUPABASE_URL = Deno.env.get('SUPABASE_URL')
-const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')
-
-if (!SUPABASE_URL || !SERVICE_ROLE_KEY) {
-  console.error('Missing Supabase URL or Service Role Key in function env')
-}
-
-const supabase = createClient(SUPABASE_URL!, SERVICE_ROLE_KEY!, {
-  auth: { persistSession: false, autoRefreshToken: false }
+const supabase = createClient(SUPABASE_URL, SERVICE_ROLE_KEY, {
+  auth: { persistSession: false, autoRefreshToken: false },
 })
 
-// Types
+type Attribution = Record<string, string | null | undefined>
+
 interface BriefPayload {
+  submission_id?: string
   firstname: string
-  lastname: string
+  lastname?: string
   email: string
   phone: string
   company: string
-  website?: string
   jobtitle?: string
+  website?: string
   budget_band: string
-  objective: string
+  budget_amount?: number | null
+  objective?: string
   target_areas?: string[]
   formats?: string[]
-  start_month?: string | null // expect YYYY-MM or YYYY-MM-DD
-  creative_status: string
+  format_preference?: string
+  go_live_window?: 'asap' | '1_3_months' | '3_6_months' | 'date' | null
+  start_month?: string | null
+  end_date?: string | null
+  creative_status?: string
   notes?: string
   source_path?: string
+  attribution?: Attribution
+  first_touch?: Attribution | null
+  // Older form fields, still accepted.
   utm_source?: string
   utm_medium?: string
   utm_campaign?: string
   utm_term?: string
   utm_content?: string
-  mbl?: boolean
-  hp?: string // honeypot
+  hp?: string
 }
 
-function required(v?: string) { return !!v && String(v).trim().length > 0 }
-function isEmail(v: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+const clean = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+const list = (v: unknown) => (Array.isArray(v) ? v.map((x) => String(x).trim()).filter(Boolean) : [])
+const isEmail = (v: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const isoDay = (v: unknown) => {
+  const s = clean(v)
+  if (!s) return null
+  if (/^\d{4}-\d{2}$/.test(s)) return `${s}-01`
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null
 }
-
-function normaliseMonthDate(v?: string | null): string | null {
-  if (!v) return null
-  // Accept YYYY-MM or YYYY-MM-DD, convert to YYYY-MM-01 for DB date
-  if (/^\d{4}-\d{2}$/.test(v)) return `${v}-01`
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v
-  return null
+const GO_LIVE_LABEL: Record<string, string> = {
+  asap: 'As soon as possible', '1_3_months': 'In 1–3 months', '3_6_months': 'In 3–6 months', date: 'Specific date',
 }
+// The same offsets R4 uses for its own go-live dropdown.
+const GO_LIVE_DAYS: Record<string, number> = { asap: 14, '1_3_months': 45, '3_6_months': 120 }
+const plusDays = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10)
 
 function escapeHtml(s: string) {
-  return s.replace(/[&<>"]+/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c] as string))
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c] as string))
 }
 
-function formatBriefHtml(b: BriefPayload) {
-  const rows = [
-    ['Name', `${escapeHtml(b.firstname)} ${escapeHtml(b.lastname)}`],
-    ['Company', escapeHtml(b.company)],
-    ['Email', escapeHtml(b.email)],
-    ['Phone', escapeHtml(b.phone)],
-    ['Website', escapeHtml(b.website || '-')],
-    ['Role/Title', escapeHtml(b.jobtitle || '-')],
-    ['Budget band', escapeHtml(b.budget_band)],
-    ['Objective', escapeHtml(b.objective)],
-    ['Target areas', escapeHtml((b.target_areas || []).join(', ') || '-')],
-    ['Preferred formats', escapeHtml((b.formats || []).join(', ') || '-')],
-    ['Start month', escapeHtml(normaliseMonthDate(b.start_month) || '-')],
-    ['Creative status', escapeHtml(b.creative_status)],
-    ['Notes', escapeHtml(b.notes || '-')],
-    ['Source path', escapeHtml(b.source_path || '-')],
-    ['UTM', escapeHtml([
-      b.utm_source && `utm_source=${b.utm_source}`,
-      b.utm_medium && `utm_medium=${b.utm_medium}`,
-      b.utm_campaign && `utm_campaign=${b.utm_campaign}`,
-      b.utm_term && `utm_term=${b.utm_term}`,
-      b.utm_content && `utm_content=${b.utm_content}`,
-    ].filter(Boolean).join('&') || '-')],
+/** The brief as plain lines: the deal description in HubSpot and the team email. */
+function briefLines(b: BriefPayload, startDate: string | null, endDate: string | null): [string, string][] {
+  const goLive = b.go_live_window === 'date' || !b.go_live_window
+    ? (startDate ?? 'Not given')
+    : `${GO_LIVE_LABEL[b.go_live_window] ?? b.go_live_window}`
+  return [
+    ['Where', list(b.target_areas).join(', ') || '-'],
+    ['Environments', list(b.formats).join(', ') || '-'],
+    ['Static / digital', clean(b.format_preference) ?? '-'],
+    ['Go live', goLive],
+    ['End', endDate ?? '-'],
+    ['Budget', b.budget_band],
+    ['Objective', clean(b.objective) ?? '-'],
+    ['Artwork', clean(b.creative_status) ?? '-'],
+    ['Notes', clean(b.notes) ?? '-'],
   ]
+}
+
+function briefHtml(b: BriefPayload, lines: [string, string][], crm: { status: string; urn: string | null; dealId: string | null; error: string | null }) {
+  const contact: [string, string][] = [
+    ['Name', `${b.firstname} ${b.lastname ?? ''}`.trim()],
+    ['Company', b.company],
+    ['Email', b.email],
+    ['Phone', b.phone],
+    ['Job title', clean(b.jobtitle) ?? '-'],
+  ]
+  const a = b.attribution ?? {}
+  const source: [string, string][] = [
+    ['Page', clean(b.source_path) ?? '-'],
+    ['Landing page', clean(a.landing_page) ?? '-'],
+    ['UTM', ['utm_source', 'utm_medium', 'utm_campaign', 'utm_term', 'utm_content']
+      .map((k) => clean(a[k]) && `${k}=${a[k]}`).filter(Boolean).join('&') || '-'],
+    ['Referrer', clean(a.referrer) ?? '-'],
+  ]
+  const crmLine = crm.status === 'delivered'
+    ? `In HubSpot as <strong>${escapeHtml(crm.urn ?? '')}</strong>${crm.dealId ? ` (<a href="https://app.hubspot.com/contacts/139805116/record/0-3/${crm.dealId}">open deal</a>)` : ''}`
+    : crm.status === 'pending'
+      ? `Received by the R4 intake${crm.urn ? ` as <strong>${escapeHtml(crm.urn)}</strong>` : ''}; HubSpot delivery is retrying automatically.`
+      : `<strong style="color:#b00020">NOT in HubSpot</strong>: the R4 intake could not be reached (${escapeHtml(crm.error ?? 'unknown error')}). Raise this deal by hand.`
+  const rows = (r: [string, string][]) => r.map(([k, v]) => `
+    <tr><td style="border:1px solid #eee;padding:8px;font-weight:600;white-space:nowrap;vertical-align:top">${escapeHtml(k)}</td>
+    <td style="border:1px solid #eee;padding:8px;white-space:pre-wrap">${escapeHtml(v)}</td></tr>`).join('')
   return `
     <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.5;color:#111">
-      <h2 style="margin:0 0 12px;font-size:18px">New Brief Submission</h2>
-      <table style="border-collapse:collapse;width:100%">
-        ${rows.map(([k,v]) => `
-          <tr>
-            <td style="border:1px solid #eee;padding:8px;font-weight:600;white-space:nowrap">${k}</td>
-            <td style="border:1px solid #eee;padding:8px">${v}</td>
-          </tr>`).join('')}
-      </table>
-    </div>
-  `
+      <h2 style="margin:0 0 8px;font-size:18px">New brief: ${escapeHtml(b.company)} (${escapeHtml(b.budget_band)})</h2>
+      <p style="margin:0 0 16px">${crmLine}</p>
+      <table style="border-collapse:collapse;width:100%">${rows(contact)}${rows(lines)}${rows(source)}</table>
+    </div>`
 }
 
-async function upsertHubSpotContact(payload: BriefPayload): Promise<string | null> {
-  if (!HUBSPOT_TOKEN) return null
-  const headers = {
-    'Authorization': `Bearer ${HUBSPOT_TOKEN}`,
-    'Content-Type': 'application/json',
+/** Hand the brief to the R4 enquiry-intake. Never throws. */
+async function sendToR4(b: BriefPayload, submissionId: string, lines: [string, string][], startDate: string | null, endDate: string | null) {
+  if (!R4_ENQUIRY_WEBHOOK_SECRET) {
+    return { status: 'not_sent', urn: null, contactId: null, dealId: null, error: 'R4_ENQUIRY_WEBHOOK_SECRET not set' }
   }
-  // Search by email
-  const searchRes = await fetch(`${HS_BASE}/crm/v3/objects/contacts/search`, {
-    method: 'POST', headers, body: JSON.stringify({
-      filterGroups: [{ filters: [{ propertyName: 'email', operator: 'EQ', value: payload.email }]}],
-      properties: ['email']
-    })
-  })
-  const searchJson: any = await searchRes.json()
-  const properties: Record<string, string> = {
-    email: payload.email,
-    firstname: payload.firstname,
-    lastname: payload.lastname,
-    phone: payload.phone,
-    company: payload.company,
-    website: payload.website || '',
-    jobtitle: payload.jobtitle || '',
-    mbl: 'true',
-    budget_band: payload.budget_band,
-    objective: payload.objective,
+  const message = lines.map(([k, v]) => `${k}: ${v}`).join('\n')
+  const body = {
+    route: 'contact',
+    form_type: 'mbl_brief',
+    submission_id: submissionId,
+    submitted_at: new Date().toISOString(),
+    contact: {
+      email: b.email.trim(),
+      firstName: b.firstname.trim(),
+      lastName: clean(b.lastname),
+      company: b.company.trim(),
+      phone: b.phone.trim(),
+      jobTitle: clean(b.jobtitle),
+    },
+    message,
+    // Keys are R4 brief-row columns: the deal opens on the Trade board with these filled in.
+    brief: Object.fromEntries(Object.entries({
+      objective: clean(b.objective),
+      geographies: list(b.target_areas).join(', ') || null,
+      how_channels: [list(b.formats).join(', '), clean(b.format_preference)].filter(Boolean).join(' · ') || null,
+      media_budget: typeof b.budget_amount === 'number' && b.budget_amount > 0 ? b.budget_amount : null,
+      start_date: startDate,
+      end_date: endDate,
+    }).filter(([, v]) => v != null && v !== '')),
+    attribution: {
+      utm_source: clean(b.attribution?.utm_source) ?? clean(b.utm_source),
+      utm_medium: clean(b.attribution?.utm_medium) ?? clean(b.utm_medium),
+      utm_campaign: clean(b.attribution?.utm_campaign) ?? clean(b.utm_campaign),
+      utm_term: clean(b.attribution?.utm_term) ?? clean(b.utm_term),
+      utm_content: clean(b.attribution?.utm_content) ?? clean(b.utm_content),
+      ...Object.fromEntries(['gclid', 'gbraid', 'wbraid', 'fbclid', 'msclkid', 'li_fat_id', 'ttclid', 'referrer', 'captured_at']
+        .map((k) => [k, clean(b.attribution?.[k])])),
+      landing_page: clean(b.attribution?.landing_page),
+    },
+    first_touch: b.first_touch ?? null,
+    submission_page: clean(b.source_path) ?? '/brief',
   }
-
-  let contactId: string | null = null
-  if (Array.isArray(searchJson?.results) && searchJson.results.length > 0) {
-    contactId = searchJson.results[0].id
-    // Update
-    await fetch(`${HS_BASE}/crm/v3/objects/contacts/${contactId}`, {
-      method: 'PATCH', headers, body: JSON.stringify({ properties })
-    })
-  } else {
-    const createRes = await fetch(`${HS_BASE}/crm/v3/objects/contacts`, {
-      method: 'POST', headers, body: JSON.stringify({ properties })
-    })
-    const createJson: any = await createRes.json()
-    contactId = createJson?.id || null
-  }
-  return contactId
-}
-
-async function attachHubSpotNote(contactId: string, payload: BriefPayload) {
-  if (!HUBSPOT_TOKEN || !contactId) return
-  const headers = { 'Authorization': `Bearer ${HUBSPOT_TOKEN}`, 'Content-Type': 'application/json' }
-  const noteRes = await fetch(`${HS_BASE}/crm/v3/objects/notes`, {
-    method: 'POST', headers, body: JSON.stringify({ properties: {
-      hs_note_body: formatBriefHtml(payload),
-      hs_timestamp: new Date().toISOString(),
-    }})
-  })
-  const noteJson: any = await noteRes.json()
-  const noteId = noteJson?.id
-  if (!noteId) return
-  await fetch(`${HS_BASE}/crm/v4/objects/notes/${noteId}/associations/contacts/${contactId}`, {
-    method: 'PUT', headers, body: JSON.stringify([{ associationType: 'note_to_contact' }])
-  })
-}
-
-async function getOwnerIdByEmail(email: string): Promise<string | null> {
-  if (!HUBSPOT_TOKEN) return null
   try {
-    const resp = await fetch(`${HS_BASE}/crm/v3/owners/?email=${encodeURIComponent(email)}`, {
-      headers: { 'Authorization': `Bearer ${HUBSPOT_TOKEN}` }
+    const res = await fetch(R4_ENQUIRY_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-webhook-secret': R4_ENQUIRY_WEBHOOK_SECRET },
+      body: JSON.stringify(body),
+      // The intake stores the brief before it talks to HubSpot and retries
+      // on its own, so giving up waiting here loses nothing.
+      signal: AbortSignal.timeout(25_000),
     })
-    if (!resp.ok) return null
-    const json: any = await resp.json()
-    const owner = Array.isArray(json?.results)
-      ? json.results.find((o: any) => (o?.email || '').toLowerCase() === email.toLowerCase())
-      : null
-    return owner?.id ? String(owner.id) : null
-  } catch (_) { return null }
-}
-
-async function createHubSpotTask(contactId: string, payload: BriefPayload) {
-  if (!HUBSPOT_TOKEN) return
-  try {
-    const ownerEmail = 'matt@r4advertising.agency'
-    const ownerId = await getOwnerIdByEmail(ownerEmail)
-    const due = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString()
-    const subject = `Work on brief: ${payload.company} — ${payload.budget_band}`
-    const body = `Objective: ${payload.objective}
-Formats: ${(payload.formats || []).join(', ') || '-'}
-Areas: ${(payload.target_areas || []).join(', ') || '-'}
-Start: ${payload.start_month || '-'} | Creative: ${payload.creative_status}
-Notes: ${payload.notes || '-'}`
-    const createResp = await fetch(`${HS_BASE}/crm/v3/objects/tasks`, {
-      method: 'POST', headers: { 'Authorization': `Bearer ${HUBSPOT_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ properties: {
-        hs_task_subject: subject,
-        hs_task_body: body,
-        hs_task_status: 'NOT_STARTED',
-        hs_task_priority: 'HIGH',
-        hs_timestamp: due,
-        ...(ownerId ? { hubspot_owner_id: ownerId } : {}),
-      }})
-    })
-    if (!createResp.ok) {
-      console.error('Task create failed:', await createResp.text())
-      return
+    const out: any = await res.json().catch(() => ({}))
+    if (!res.ok || out?.ok === false) {
+      return { status: 'not_sent', urn: null, contactId: null, dealId: null, error: `intake ${res.status}: ${out?.error ?? 'no detail'}` }
     }
-    const created: any = await createResp.json()
-    const taskId = created?.id
-    if (!taskId) return
-    await fetch(`${HS_BASE}/crm/v4/objects/tasks/${taskId}/associations/contacts/${contactId}`, {
-      method: 'PUT', headers: { 'Authorization': `Bearer ${HUBSPOT_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify([{ associationType: 'task_to_contact' }])
-    })
-  } catch (e) { console.error('Error creating task:', e) }
+    return {
+      status: out.crm_status === 'delivered' ? 'delivered' : 'pending',
+      urn: clean(out.deal_urn),
+      contactId: clean(out.hubspot_contact_id),
+      dealId: clean(out.hubspot_deal_id),
+      error: null,
+    }
+  } catch (e) {
+    const timedOut = e instanceof DOMException && e.name === 'TimeoutError'
+    // A timeout means the intake had it and is still working; anything else is unknown.
+    return { status: timedOut ? 'pending' : 'not_sent', urn: null, contactId: null, dealId: null, error: String(e instanceof Error ? e.message : e) }
+  }
 }
 
-async function sendInternalEmail(payload: BriefPayload) {
-  const INTERNAL_EMAILS = (Deno.env.get('INTERNAL_EMAILS') || 'matt@r4advertising.agency,shane@r4advertising.agency')
-    .split(',')
-    .map(s => s.trim())
-    .filter(Boolean)
-  const subject = `New Brief (MBL) — ${payload.company} — ${payload.budget_band}`
-  const html = formatBriefHtml(payload)
+async function sendEmail(to: string | string[], subject: string, html: string) {
   await supabase.functions.invoke('send-email', {
-    body: {
-      to: INTERNAL_EMAILS,
-      subject,
-      html,
-      brand_name: 'Media Buying London',
-      brand_from: 'Media Buying London <quotes@mediabuyinglondon.co.uk>'
-    }
-  })
-}
-
-async function sendClientConfirmation(payload: BriefPayload) {
-  const subject = `We’ve received your brief — we’ll call you today`
-  const html = `
-    <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.6;color:#111">
-      <h2 style="margin:0 0 12px">Thanks ${escapeHtml(payload.firstname)}, we’ve got your brief.</h2>
-      <p>One of our specialists will call you shortly on <strong>${escapeHtml(payload.phone)}</strong>. If it’s urgent, call us now on <a href="tel:+442045243019">020 4524 3019</a>.</p>
-      <p style="margin-top:16px">— Media Buying London</p>
-    </div>
-  `
-  await supabase.functions.invoke('send-email', {
-    body: {
-      to: payload.email,
-      subject,
-      html,
-      brand_name: 'Media Buying London',
-      brand_from: 'Media Buying London <quotes@mediabuyinglondon.co.uk>'
-    }
+    body: { to, subject, html, brand_name: 'Media Buying London', brand_from: 'Media Buying London <quotes@mediabuyinglondon.co.uk>' },
   })
 }
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: corsHeaders })
+  if (req.method !== 'POST') return json({ ok: false, error: 'POST only' }, 405)
 
-  try {
-    const body = await req.json() as BriefPayload
+  let b: BriefPayload
+  try { b = await req.json() } catch { return json({ ok: false, error: 'Invalid JSON' }, 400) }
 
-    // Honeypot
-    if (body.hp && body.hp.trim() !== '') {
-      return new Response(JSON.stringify({ ok: true }), { status: 200, headers: { 'Content-Type': 'application/json', ...corsHeaders } })
-    }
+  // Honeypot: look successful, do nothing.
+  if (clean(b.hp)) return json({ ok: true })
 
-    // Validate
-    const missing: string[] = []
-    if (!required(body.firstname)) missing.push('firstname')
-    if (!required(body.lastname)) missing.push('lastname')
-    if (!required(body.email) || !isEmail(body.email)) missing.push('email')
-    if (!required(body.phone)) missing.push('phone')
-    if (!required(body.company)) missing.push('company')
-    if (!required(body.budget_band)) missing.push('budget_band')
-    if (!required(body.objective)) missing.push('objective')
-    if (!required(body.creative_status)) missing.push('creative_status')
+  // Older clients sent one-word names with lastname = firstname, and 'N/A' for no phone.
+  if (b.phone === 'N/A') b.phone = ''
+  const missing: string[] = []
+  if (!clean(b.firstname)) missing.push('name')
+  if (!clean(b.email) || !isEmail(b.email.trim())) missing.push('email')
+  if (!clean(b.phone) || b.phone.replace(/\D/g, '').length < 7) missing.push('phone')
+  if (!clean(b.company)) missing.push('company')
+  if (!clean(b.budget_band)) missing.push('budget')
+  if (missing.length) return json({ ok: false, error: `Please check: ${missing.join(', ')}` }, 400)
 
-    if (missing.length) {
-      return new Response(JSON.stringify({ ok: false, error: `Missing or invalid: ${missing.join(', ')}` }), {
-        status: 400,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      })
-    }
+  const submissionId = clean(b.submission_id) && UUID.test(b.submission_id!) ? b.submission_id!.toLowerCase() : crypto.randomUUID()
+  const endDate = isoDay(b.end_date)
+  const startDate = isoDay(b.start_month)
+    ?? (b.go_live_window && GO_LIVE_DAYS[b.go_live_window] ? plusDays(GO_LIVE_DAYS[b.go_live_window]) : null)
 
-    const startMonth = normaliseMonthDate(body.start_month)
+  // 1. Save it. A repeat of the same submission (double click, retry) is answered from what we have.
+  const { data: existing } = await supabase.from('brief_requests')
+    .select('crm_status, deal_urn').eq('submission_id', submissionId).maybeSingle()
+  if (existing) return json({ ok: true, replay: true, submission_id: submissionId, urn: existing.deal_urn ?? null })
 
-    // Insert into DB
-    const { error: insertError } = await supabase
-      .from('brief_requests')
-      .insert({
-        firstname: body.firstname,
-        lastname: body.lastname,
-        email: body.email,
-        phone: body.phone,
-        company: body.company,
-        website: body.website || null,
-        jobtitle: body.jobtitle || null,
-        budget_band: body.budget_band,
-        objective: body.objective,
-        target_areas: body.target_areas || [],
-        formats: body.formats || [],
-        start_month: startMonth,
-        creative_status: body.creative_status,
-        notes: body.notes || null,
-        source_path: body.source_path || null,
-        utm_source: body.utm_source || null,
-        utm_medium: body.utm_medium || null,
-        utm_campaign: body.utm_campaign || null,
-        utm_term: body.utm_term || null,
-        utm_content: body.utm_content || null,
-        mbl: true,
-      })
-
-    if (insertError) {
-      console.error('DB insert error', insertError)
-      return new Response(JSON.stringify({ ok: false, error: insertError.message }), {
-        status: 500,
-        headers: { 'Content-Type': 'application/json', ...corsHeaders },
-      })
-    }
-
-    // Kick off background processing (HubSpot sync + emails) without blocking the response
-    EdgeRuntime.waitUntil((async () => {
-      // HubSpot: use central sync function first, fallback to direct API (best-effort)
-      try {
-        // Parse budget properly
-        const budgetString = String(body.budget_band || '').replace(/[£,\s]/g, '');
-        const totalCost = Math.max(10000, parseFloat(budgetString) || 50000); // Minimum £10k, default £50k
-        
-        const syncPayload = {
-          submissionType: 'brief_quote',
-          firstName: body.firstname,
-          lastName: body.lastname,
-          email: body.email,
-          phone: body.phone,
-          website: body.website || '',
-          company: body.company || '',
-          jobTitle: body.jobtitle || '',
-          quoteDetails: {
-            selectedFormats: body.formats || [],
-            selectedLocations: body.target_areas || [],
-            budgetRange: body.budget_band,
-            campaignObjective: body.objective,
-            timeline: body.start_month || '',
-            additionalDetails: `Brief Request - Creative: ${body.creative_status}${body.notes ? `\nNotes: ${body.notes}` : ''}`,
-            totalCost: totalCost,
-            formatName: (body.formats || []).join(', ') || 'Brief Quote Request',
-            itemCount: Math.max(1, (body.formats || []).length || 1)
-          },
-        }
-        const syncRes = await supabase.functions.invoke('sync-hubspot-contact', { body: syncPayload })
-        if (!(syncRes.data as any)?.success) {
-          console.warn('sync-hubspot-contact returned non-success, falling back', syncRes.data)
-          const contactId = await upsertHubSpotContact(body)
-          if (contactId) { await attachHubSpotNote(contactId, body); await createHubSpotTask(contactId, body); }
-        } else {
-          const cid = (syncRes.data as any)?.contactId as string | undefined
-          if (cid) { try { await createHubSpotTask(cid, body) } catch (e) { console.error('create task after sync failed', e) } }
-        }
-      } catch (e) {
-        console.error('HubSpot sync via function failed, falling back to direct', e)
-        try {
-          const contactId = await upsertHubSpotContact(body)
-          if (contactId) { await attachHubSpotNote(contactId, body); await createHubSpotTask(contactId, body); }
-        } catch (inner) {
-          console.error('HubSpot direct fallback failed', inner)
-        }
-      }
-
-      // Emails (best-effort)
-      try { await sendInternalEmail(body) } catch (e) { console.error('Internal email error', e) }
-      try { await sendClientConfirmation(body) } catch (e) { console.error('Client email error', e) }
-    })());
-
-    return new Response(JSON.stringify({ ok: true }), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-    })
-  } catch (err: any) {
-    console.error('submit-brief error:', err)
-    return new Response(JSON.stringify({ ok: false, error: err?.message || 'Unknown error' }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json', ...corsHeaders },
-    })
+  const a = b.attribution ?? {}
+  const { error: insertError } = await supabase.from('brief_requests').insert({
+    submission_id: submissionId,
+    firstname: b.firstname.trim(),
+    lastname: clean(b.lastname) ?? '',
+    email: b.email.trim().toLowerCase(),
+    phone: b.phone.trim(),
+    company: b.company.trim(),
+    website: clean(b.website),
+    jobtitle: clean(b.jobtitle),
+    budget_band: b.budget_band.trim(),
+    budget_amount: typeof b.budget_amount === 'number' ? b.budget_amount : null,
+    objective: clean(b.objective) ?? 'Not specified',
+    target_areas: list(b.target_areas),
+    formats: list(b.formats),
+    format_preference: clean(b.format_preference),
+    go_live_window: clean(b.go_live_window),
+    start_month: startDate,
+    end_date: endDate,
+    creative_status: clean(b.creative_status) ?? 'Not specified',
+    notes: clean(b.notes),
+    source_path: clean(b.source_path),
+    utm_source: clean(a.utm_source) ?? clean(b.utm_source),
+    utm_medium: clean(a.utm_medium) ?? clean(b.utm_medium),
+    utm_campaign: clean(a.utm_campaign) ?? clean(b.utm_campaign),
+    utm_term: clean(a.utm_term) ?? clean(b.utm_term),
+    utm_content: clean(a.utm_content) ?? clean(b.utm_content),
+    attribution: b.attribution ?? null,
+    first_touch: b.first_touch ?? null,
+    mbl: true,
+    crm_status: 'pending',
+  })
+  if (insertError) {
+    console.error('brief_requests insert failed', insertError)
+    return json({ ok: false, error: `We could not save your brief. Please call us on ${PHONE_DISPLAY}.` }, 500)
   }
+
+  // 2. Into HubSpot via the R4 intake (URN, pipeline, retries).
+  const lines = briefLines(b, startDate, endDate)
+  const crm = await sendToR4(b, submissionId, lines, startDate, endDate)
+  if (crm.status === 'not_sent') console.error('R4 intake not reached', crm.error)
+  await supabase.from('brief_requests').update({
+    crm_status: crm.status,
+    crm_error: crm.error,
+    hubspot_contact_id: crm.contactId,
+    hubspot_deal_id: crm.dealId,
+    deal_urn: crm.urn,
+  }).eq('submission_id', submissionId)
+
+  // 3. Emails, after responding.
+  EdgeRuntime.waitUntil((async () => {
+    const internal = (Deno.env.get('INTERNAL_EMAILS') || 'matt@r4advertising.agency,shane@r4advertising.agency')
+      .split(',').map((s) => s.trim()).filter(Boolean)
+    const subject = `${crm.status === 'not_sent' ? '[NOT IN HUBSPOT] ' : ''}New brief (MBL)${crm.urn ? ` ${crm.urn}` : ''} — ${b.company} — ${b.budget_band}`
+    try { await sendEmail(internal, subject, briefHtml(b, lines, crm)) } catch (e) { console.error('Internal email error', e) }
+
+    const ref = crm.urn ? `<p>Your reference is <strong>${escapeHtml(crm.urn)}</strong>.</p>` : ''
+    const html = `
+      <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.6;color:#111">
+        <h2 style="margin:0 0 12px">Thanks ${escapeHtml(b.firstname.trim())}, we've got your brief.</h2>
+        <p>One of our London planners will call you on <strong>${escapeHtml(b.phone.trim())}</strong> within one working day with options for ${escapeHtml(b.company.trim())}.</p>
+        ${ref}
+        <p>If it's urgent, call us now on <a href="tel:+442045243019">${PHONE_DISPLAY}</a>.</p>
+        <p style="margin-top:16px">— Media Buying London</p>
+      </div>`
+    try { await sendEmail(b.email.trim(), "We've received your brief", html) } catch (e) { console.error('Client email error', e) }
+  })())
+
+  return json({ ok: true, submission_id: submissionId, urn: crm.urn })
 })
