@@ -1,10 +1,10 @@
-import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useNavigate } from "react-router-dom";
 import { useEffect } from "react";
 import { getSEODataForPage, updateMetaTags } from "@/utils/seo";
 import { useHomepageContent } from "@/hooks/useHomepageContent";
 import londonHero from "@/assets/london-hero.jpg";
+import BriefQuickStart from "@/components/BriefQuickStart";
 
 const Hero = () => {
   const navigate = useNavigate();
@@ -45,18 +45,18 @@ const Hero = () => {
             <span className="text-white">The Outdoor Advertising <span className="text-red-500">Specialists</span></span>
           </h1>
           
-          <p className="font-inter text-xl md:text-2xl mb-12 leading-relaxed text-white/90 font-normal">
+          <p className="font-inter text-xl md:text-2xl mb-8 leading-relaxed text-white/90 font-normal">
             No hidden fees. No mark-ups. The rate we pay is the rate you pay — powered by sharp buyers who move fast and get the job done
           </p>
           
-          <Button 
-            size="lg" 
-            className="bg-primary hover:bg-primary/90 text-white px-12 py-4 text-lg font-semibold rounded-lg mb-16 transition-all duration-300"
+          <BriefQuickStart className="mb-4 max-w-md" placement="home_hero" />
+          <button
+            type="button"
             onClick={() => navigate('/brief')}
+            className="mb-12 text-sm font-medium text-white/70 underline underline-offset-4 hover:text-white"
           >
-            GET STARTED
-          </Button>
-          
+            Or go straight to the full brief
+          </button>
           {/* Trust Indicators */}
           <div className="border-t border-white/20 pt-8">
             <div className="flex flex-col md:flex-row md:items-center gap-4 md:gap-8">

@@ -4,7 +4,7 @@ import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Badge } from "@/components/ui/badge";
-import { Menu, Phone, ChevronDown, ShoppingCart } from "lucide-react";
+import { Menu, Phone, ChevronDown, ShoppingCart, ArrowRight } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useQuotes } from '@/hooks/useQuotes';
 import { supabase } from '@/integrations/supabase/client';
@@ -199,14 +199,14 @@ const Navigation = () => {
             </Link>
             <Button 
               asChild
-              className="bg-london-blue hover:bg-london-blue/90 text-white"
-              size="sm"
+              className="bg-london-blue hover:bg-london-blue/90 text-white rounded-full px-5 h-10 font-semibold shadow-md hover:shadow-lg transition-all"
             >
               <Link
                 to="/brief"
                 onClick={() => trackBriefCtaClicked({ location: "London" })}
               >
-                Brief Us Today
+                Get a plan in 24h
+                <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
               </Link>
             </Button>
             
@@ -349,7 +349,7 @@ const Navigation = () => {
                 </Link>
                 <Button 
                   asChild
-                  className="bg-london-blue hover:bg-london-blue/90 text-white w-full mt-4"
+                  className="bg-london-blue hover:bg-london-blue/90 text-white w-full mt-4 rounded-full h-12 text-base font-semibold shadow-md"
                 >
                   <Link
                     to="/brief"
@@ -358,7 +358,8 @@ const Navigation = () => {
                       setIsOpen(false);
                     }}
                   >
-                    Brief Us Today
+                    Get a plan in 24h
+                    <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
                   </Link>
                 </Button>
                 

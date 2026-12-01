@@ -34,6 +34,8 @@ import { Search, X } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '@/lib/utils';
 import { CampaignBreakdown } from '@/components/CampaignBreakdown';
+import BriefQuickStart from '@/components/BriefQuickStart';
+import { envForFormat } from '@/data/briefOptions';
 
 const FormatPage = () => {
   const { formatSlug } = useParams();
@@ -1337,12 +1339,19 @@ const FormatPage = () => {
           </p>
           <div className="flex flex-col sm:flex-row gap-4 justify-center">
             <Button onClick={handleGetQuote} size="lg" className="bg-gradient-primary hover:opacity-90">
-              GET QUOTE
+              Get a plan in 24h
+              <ArrowRight className="ml-1.5 h-4 w-4" aria-hidden="true" />
             </Button>
             <Button onClick={handleCallNow} variant="outline" size="lg">
               SPEAK TO PLANNER
             </Button>
           </div>
+          <BriefQuickStart
+            className="mx-auto mt-10 max-w-md"
+            placement="format_page"
+            env={envForFormat(`${formatSlug || ''} ${format.name || ''}`)}
+            title={`Start your ${format.shortName || format.name} brief`}
+          />
         </div>
       </section>
 

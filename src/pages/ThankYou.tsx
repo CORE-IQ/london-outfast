@@ -17,6 +17,10 @@ export default function ThankYou() {
   const market = params.get("market") || "";
   const audience = params.get("audience") || "";
   const formatPreference = params.get("format_preference") || "";
+  const goLive = params.get("go_live") || "";
+  const urn = params.get("urn") || "";
+  // Budget may be a numeric amount (legacy) or a band label like "£15k–£50k"
+  const budgetDisplay = budget ? (/^[\d.,]+$/.test(budget) ? `£${budget}` : budget) : "—";
 
   useEffect(() => {
     const title = `Thanks, ${firstname || "there"} — Brief received | Media Buying London`;
@@ -30,6 +34,13 @@ export default function ThankYou() {
         <div className="max-w-3xl mx-auto px-4">
           <h1 className="text-3xl font-bold tracking-tight text-center">Thanks, {firstname || "there"}. We’ve got your brief.</h1>
           <p className="text-muted-foreground mt-3 text-center">Here’s what you told us — a specialist will call you shortly.</p>
+          {urn ? (
+            <p className="mt-4 text-center">
+              <span className="inline-block rounded-full border border-border bg-muted px-4 py-1.5 text-sm">
+                Your reference: <span className="font-mono font-semibold">{urn}</span>
+              </span>
+            </p>
+          ) : null}
 
           <div className="mt-8 border border-border rounded-lg p-6 bg-background">
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-4">
@@ -39,7 +50,7 @@ export default function ThankYou() {
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Budget</dt>
-                <dd className="font-medium">£{budget || "—"}</dd>
+                <dd className="font-medium">{budgetDisplay}</dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Primary objective</dt>
@@ -55,7 +66,7 @@ export default function ThankYou() {
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">Start date</dt>
-                <dd className="font-medium">{startMonth || "—"}</dd>
+                <dd className="font-medium">{startMonth || goLive || "—"}</dd>
               </div>
               <div>
                 <dt className="text-sm text-muted-foreground">End date</dt>
