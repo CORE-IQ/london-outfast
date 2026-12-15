@@ -126,6 +126,8 @@ function briefHtml(b: BriefPayload, lines: [string, string][], crm: { status: st
   ]
   const crmLine = crm.status === 'delivered'
     ? `In HubSpot as <strong>${escapeHtml(crm.urn ?? '')}</strong>${crm.dealId ? ` (<a href="https://app.hubspot.com/contacts/139805116/record/0-3/${crm.dealId}">open deal</a>)` : ''}`
+    : crm.status === 'account_owner'
+      ? `<strong>No new deal</strong>: HubSpot already has this person or their company as a client, so R4 sent it to the account owner as a HubSpot task.`
     : crm.status === 'pending'
       ? `Received by the R4 intake${crm.urn ? ` as <strong>${escapeHtml(crm.urn)}</strong>` : ''}; HubSpot delivery is retrying automatically.`
       : `<strong style="color:#b00020">NOT in HubSpot</strong>: the R4 intake could not be reached (${escapeHtml(crm.error ?? 'unknown error')}). Raise this deal by hand.`
@@ -196,7 +198,9 @@ async function sendToR4(b: BriefPayload, submissionId: string, lines: [string, s
       return { status: 'not_sent', urn: null, contactId: null, dealId: null, error: `intake ${res.status}: ${out?.error ?? 'no detail'}` }
     }
     return {
-      status: out.crm_status === 'delivered' ? 'delivered' : 'pending',
+      // Delivered with no deal: R4 matched an existing client and gave the
+      // account owner a HubSpot task instead of raising a new deal.
+      status: out.crm_status === 'delivered' ? (out.hubspot_deal_id ? 'delivered' : 'account_owner') : 'pending',
       urn: clean(out.deal_urn),
       contactId: clean(out.hubspot_contact_id),
       dealId: clean(out.hubspot_deal_id),
